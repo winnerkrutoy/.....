@@ -289,6 +289,124 @@ class MainActivity : BaseActivity() {
                 TestService.stop()
                 lifecycleScope.launch {
                     try {
+                                        TestService.awaitStopped()
+                    ServiceManager.waitStop()
+                } catch (exception: Exception) {
+                    Log.e(TAG, "Failed to stop service before closing", exception)
+                    return@launch
+                }
+                finishAffinity()
+                android.os.Process.killProcess(android.os.Process.myPid())
+                exitProcess(0)
+            }
+            true
+        }
+
+        else -> super.onOptionsItemSelected(item)
+    }
+}
+
+private fun showDiagnostics() {
+    val report = DiagnosticUtils.buildReport(this)
+    val padding = (24 * resources.displayMetrics.density).toInt()
+
+    val textView = TextView(this).apply {
+        text = report
+        setPadding(padding, padding / 2, padding, padding / 2)
+    }
+
+    val scrollView = ScrollView(this).apply {
+        addView(textView)
+    }
+
+    val dialog = AlertDialog.Builder(this)
+        .setTitle(R.string.diagnostics)
+        .setView(scrollView)
+        .setPositiveButton(R.string.diagnostic_copy) { _, _ ->
+            ClipboardUtils.copy(this, report, getString(R.string.diagnostics))
+        }
+        .setNegativeButton(android.R.string.cancel, null)
+        .create()
+
+    dialog.setOnShowListener {
+        val copyButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        val cancelButton = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+        copyButton.nextFocusLeftId = cancelButton.id
+        copyButton.nextFocusRightId = cancelButton.id
+        cancelButton.nextFocusLeftId = copyButton.id
+        cancelButton.nextFocusRightId = copyButton.id
+        copyButton.requestFocus()
+    }
+    dialog.show()
+}
+
+private fun start() {
+    if (TestService.isRunning) {
+        Toast.makeText(this, R.string.test_unavailable, Toast.LENGTH_SHORT).show()
+        return
+    }
+    when (getPreferences().mode()) {
+        Mode.VPN -> {
+            val intentPrepare = VpnService.prepare(this)
+            if (intentPrepare != null) {
+                vpnRegister.launch(intentPrepare)
+            } else {
+                ServiceManager.start(this, Mode.VPN)
+            }
+        }
+
+        Mode.Proxy -> ServiceManager.start(this, Mode.Proxy)
+    }
+}
+
+private fun stop() {
+    ServiceManager.stop()
+}
+
+private fun updateStatus() {
+    val (status, mode) = appStatus
+
+    Log.i(TAG, "Updating status: $status, $mode")
+
+    val preferences = getPreferences()
+    val (ip, port) = preferences.getProxyIpAndPort()
+
+    binding.proxyAddress.text = getString(R.string.proxy_address, ip, port)
+
+    when (status) {
+        AppStatus.Halted -> {
+            val typedValue = android.util.TypedValue()
+            theme.resolveAttribute(android.R.attr.colorPrimary, typedValue, true)
+            binding.statusButtonCard.setCardBackgroundColor(typedValue.data)
+            binding.statusButtonIcon.clearColorFilter()
+
+            when (preferences.mode()) {
+                Mode.VPN -> {
+                    binding.statusText.setText(R.string.vpn_disconnected)
+                }
+
+                Mode.Proxy -> {
+                    binding.statusText.setText(R.string.proxy_down)
+                }
+            }
+        }
+
+        AppStatus.Running -> {
+            binding.statusButtonCard.setCardBackgroundColor(ContextCompat.getColor(this, R.color.green_active))
+            binding.statusButtonIcon.setColorFilter(ContextCompat.getColor(this, android.R.color.white))
+
+            when (mode) {
+                Mode.VPN -> {
+                    binding.statusText.setText(R.string.vpn_connected)
+                }
+
+                Mode.Proxy -> {
+                    binding.statusText.setText(R.string.proxy_up)
+                }
+            }
+        }
+    }
+}
                         private fun updateStrategyButton() {
         binding.cmdButtonsRow.visibility = View.VISIBLE
         binding.strategyButton.visibility = View.VISIBLE
