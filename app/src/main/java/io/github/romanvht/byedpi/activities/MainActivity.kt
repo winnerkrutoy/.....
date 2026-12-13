@@ -141,104 +141,113 @@ class MainActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ServiceManager.refresh(this)
+        try {
+            ServiceManager.refresh(this)
 
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        setupToolbar()
+            binding = ActivityMainBinding.inflate(layoutInflater)
+            setContentView(binding.root)
+            setupToolbar()
 
-        historyUtils = HistoryUtils(this)
+            historyUtils = HistoryUtils(this)
 
-        val intentFilter = IntentFilter().apply {
-            addAction(STARTED_BROADCAST)
-            addAction(STOPPED_BROADCAST)
-            addAction(FAILED_BROADCAST)
-        }
-
-        @SuppressLint("UnspecifiedRegisterReceiverFlag")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(receiver, intentFilter, RECEIVER_EXPORTED)
-        } else {
-            registerReceiver(receiver, intentFilter)
-        }
-
-        binding.statusButtonCard.setOnClickListener {
-            binding.statusButtonCard.isClickable = false
-
-            val (status, _) = appStatus
-            when (status) {
-                AppStatus.Halted -> start()
-                AppStatus.Running -> stop()
+            val intentFilter = IntentFilter().apply {
+                addAction(STARTED_BROADCAST)
+                addAction(STOPPED_BROADCAST)
+                addAction(FAILED_BROADCAST)
             }
 
-            binding.statusButtonCard.postDelayed({
-                binding.statusButtonCard.isClickable = true
-            }, 1000)
-        }
-
-        binding.statusButtonCard.setOnFocusChangeListener { _, hasFocus ->
-            if (hasFocus) {
-                binding.statusButtonCard.strokeWidth = 10
-                binding.statusButtonCard.strokeColor = android.graphics.Color.argb(100, 0, 0, 0)
+            @SuppressLint("UnspecifiedRegisterReceiverFlag")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, intentFilter, RECEIVER_EXPORTED)
             } else {
-                binding.statusButtonCard.strokeWidth = 0
-            }
-        }
-
-        binding.settingsButton.setOnClickListener {
-            if (TestService.isRunning) {
-                Toast.makeText(this, R.string.test_unavailable, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+                registerReceiver(receiver, intentFilter)
             }
 
-            if (appStatus.first == AppStatus.Running) {
-                Toast.makeText(this, R.string.settings_unavailable, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+            binding.statusButtonCard.setOnClickListener {
+                binding.statusButtonCard.isClickable = false
+
+                val (status, _) = appStatus
+                when (status) {
+                    AppStatus.Halted -> start()
+                    AppStatus.Running -> stop()
+                }
+
+                binding.statusButtonCard.postDelayed({
+                    binding.statusButtonCard.isClickable = true
+                }, 1000)
             }
 
-            val intent = Intent(this, SettingsActivity::class.java)
-            startActivity(intent)
-        }
-
-        binding.editorButton.setOnClickListener {
-            val useCmdSettings = getPreferences().getCmdEnable()
-
-            if (!useCmdSettings && appStatus.first == AppStatus.Running) {
-                Toast.makeText(this, R.string.settings_unavailable, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+            binding.statusButtonCard.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    binding.statusButtonCard.strokeWidth = 10
+                    binding.statusButtonCard.strokeColor = android.graphics.Color.argb(100, 0, 0, 0)
+                } else {
+                    binding.statusButtonCard.strokeWidth = 0
+                }
             }
 
-            val intent = Intent(this, SettingsActivity::class.java)
-            intent.putExtra("open_fragment", if (useCmdSettings) "cmd" else "ui")
-            startActivity(intent)
-        }
+            binding.settingsButton.setOnClickListener {
+                if (TestService.isRunning) {
+                    Toast.makeText(this, R.string.test_unavailable, Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
 
-        binding.testProxyButton.setOnClickListener {
-            startActivity(Intent(this, TestActivity::class.java))
-        }
+                if (appStatus.first == AppStatus.Running) {
+                    Toast.makeText(this, R.string.settings_unavailable, Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
 
-        binding.domainListsButton.setOnClickListener {
-            val intent = Intent(this, TestSettingsActivity::class.java)
-            intent.putExtra("open_fragment", "domain_lists")
-            startActivity(intent)
-        }
+                val intent = Intent(this, SettingsActivity::class.java)
+                startActivity(intent)
+            }
 
-        binding.strategyButton.setOnClickListener {
-            showStrategyPicker()
-        }
+            binding.editorButton.setOnClickListener {
+                val useCmdSettings = getPreferences().getCmdEnable()
 
-        if (!PermissionUtils.hasNotificationPermission(this)) {
-            PermissionUtils.requestNotificationPermission(this, 1)
-        } else {
-            requestBatteryOptimization()
-        }
+                if (!useCmdSettings && appStatus.first == AppStatus.Running) {
+                    Toast.makeText(this, R.string.settings_unavailable, Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
 
-        if (!TestService.isRunning && getPreferences().getBoolean("auto_connect", false) &&
-            appStatus.first != AppStatus.Running) {
-            this.start()
-        }
+                val intent = Intent(this, SettingsActivity::class.java)
+                intent.putExtra("open_fragment", if (useCmdSettings) "cmd" else "ui")
+                startActivity(intent)
+            }
 
-        ShortcutUtils.update(this)
+            binding.testProxyButton.setOnClickListener {
+                startActivity(Intent(this, TestActivity::class.java))
+            }
+
+            binding.domainListsButton.setOnClickListener {
+                val intent = Intent(this, TestSettingsActivity::class.java)
+                intent.putExtra("open_fragment", "domain_lists")
+                startActivity(intent)
+            }
+
+            binding.strategyButton.setOnClickListener {
+                showStrategyPicker()
+            }
+
+            if (!PermissionUtils.hasNotificationPermission(this)) {
+                PermissionUtils.requestNotificationPermission(this, 1)
+            } else {
+                requestBatteryOptimization()
+            }
+
+            if (!TestService.isRunning && getPreferences().getBoolean("auto_connect", false) &&
+                appStatus.first != AppStatus.Running) {
+                this.start()
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Crash in onCreate", e)
+            val tv = TextView(this).apply {
+                text = "Ошибка запуска:\n${e.stackTraceToString()}"
+                setPadding(32, 32, 32, 32)
+                setTextIsSelectable(true)
+            }
+            val sv = ScrollView(this).apply { addView(tv) }
+            setContentView(sv)
+        }
     }
 
     override fun onResume() {
