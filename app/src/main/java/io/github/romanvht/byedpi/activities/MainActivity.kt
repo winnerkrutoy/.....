@@ -12,9 +12,6 @@ import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
-import android.widget.ArrayAdapter
-import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -292,232 +289,114 @@ class MainActivity : BaseActivity() {
                 TestService.stop()
                 lifecycleScope.launch {
                     try {
-                        TestService.awaitStopped()
-                        ServiceManager.waitStop()
-                    } catch (exception: Exception) {
-                        Log.e(TAG, "Failed to stop service before closing", exception)
-                        return@launch
-                    }
-                    finishAffinity()
-                    android.os.Process.killProcess(android.os.Process.myPid())
-                    exitProcess(0)
-                }
-                true
-            }
-
-            else -> super.onOptionsItemSelected(item)
-        }
-    }
-
-    private fun showDiagnostics() {
-        val report = DiagnosticUtils.buildReport(this)
-        val padding = (24 * resources.displayMetrics.density).toInt()
-
-        val textView = TextView(this).apply {
-            text = report
-            setPadding(padding, padding / 2, padding, padding / 2)
-        }
-
-        val scrollView = ScrollView(this).apply {
-            addView(textView)
-        }
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.diagnostics)
-            .setView(scrollView)
-            .setPositiveButton(R.string.diagnostic_copy) { _, _ ->
-                ClipboardUtils.copy(this, report, getString(R.string.diagnostics))
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .create()
-
-        dialog.setOnShowListener {
-            val copyButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-            val cancelButton = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
-            copyButton.nextFocusLeftId = cancelButton.id
-            copyButton.nextFocusRightId = cancelButton.id
-            cancelButton.nextFocusLeftId = copyButton.id
-            cancelButton.nextFocusRightId = copyButton.id
-            copyButton.requestFocus()
-        }
-        dialog.show()
-    }
-
-    private fun start() {
-        if (TestService.isRunning) {
-            Toast.makeText(this, R.string.test_unavailable, Toast.LENGTH_SHORT).show()
-            return
-        }
-        when (getPreferences().mode()) {
-            Mode.VPN -> {
-                val intentPrepare = VpnService.prepare(this)
-                if (intentPrepare != null) {
-                    vpnRegister.launch(intentPrepare)
-                } else {
-                    ServiceManager.start(this, Mode.VPN)
-                }
-            }
-
-            Mode.Proxy -> ServiceManager.start(this, Mode.Proxy)
-        }
-    }
-
-    private fun stop() {
-        ServiceManager.stop()
-    }
-
-    private fun updateStatus() {
-        val (status, mode) = appStatus
-
-        Log.i(TAG, "Updating status: $status, $mode")
-
-        val preferences = getPreferences()
-        val (ip, port) = preferences.getProxyIpAndPort()
-
-        binding.proxyAddress.text = getString(R.string.proxy_address, ip, port)
-
-        when (status) {
-            AppStatus.Halted -> {
-                val typedValue = android.util.TypedValue()
-                theme.resolveAttribute(android.R.attr.colorPrimary, typedValue,true)
-                binding.statusButtonCard.setCardBackgroundColor(typedValue.data)
-                binding.statusButtonIcon.clearColorFilter()
-
-                when (preferences.mode()) {
-                    Mode.VPN -> {
-                        binding.statusText.setText(R.string.vpn_disconnected)
-                    }
-
-                    Mode.Proxy -> {
-                        binding.statusText.setText(R.string.proxy_down)
-                    }
-                }
-            }
-
-            AppStatus.Running -> {
-                binding.statusButtonCard.setCardBackgroundColor(ContextCompat.getColor(this, R.color.green_active))
-                binding.statusButtonIcon.setColorFilter(ContextCompat.getColor(this, android.R.color.white))
-
-                when (mode) {
-                    Mode.VPN -> {
-                        binding.statusText.setText(R.string.vpn_connected)
-                    }
-
-                    Mode.Proxy -> {
-                        binding.statusText.setText(R.string.proxy_up)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun updateStrategyButton() {
-        val useCmdSettings = getPreferences().getCmdEnable()
-
-        if (!useCmdSettings) {
-            binding.cmdButtonsRow.visibility = View.GONE
-            binding.strategyButton.visibility = View.GONE
-            return
-        }
-
+                        private fun updateStrategyButton() {
         binding.cmdButtonsRow.visibility = View.VISIBLE
-
-        val pinned = historyUtils.getPinnedHistory()
-        val currentCmdArgs = getPreferences().getCmdArgs()
-
-        val matched = pinned.find { it.text == currentCmdArgs }
-        val name = matched?.name?.takeIf { it.isNotBlank() }
-
-        if (name != null) {
-            binding.strategyButtonName.text = name
-            binding.strategyButtonName.visibility = View.VISIBLE
-            binding.strategyButtonText.maxLines = 1
-        } else {
-            binding.strategyButtonName.visibility = View.GONE
-            binding.strategyButtonText.maxLines = 2
-        }
-
-        binding.strategyButtonText.text = currentCmdArgs.ifBlank { getString(R.string.main_strategy_picker) }
         binding.strategyButton.visibility = View.VISIBLE
+
+        val prefs = getPreferences()
+        val modeTitle = prefs.getString("custom_preset_name", "Быстрое переключение") ?: "Быстрое переключение"
+        val currentCmdArgs = prefs.getCmdArgs()
+
+        binding.strategyButtonName.text = modeTitle
+        binding.strategyButtonName.visibility = View.VISIBLE
+        binding.strategyButtonText.maxLines = 1
+        binding.strategyButtonText.text = currentCmdArgs.ifBlank { "Нажмите для смены режима" }
     }
 
     private fun showStrategyPicker() {
-        val pinned = historyUtils.getPinnedHistory()
+        val options = arrayOf(
+            "🚀 Всё вместе (Brawl + YouTube + TG)",
+            "🎮 Brawl Stars (Nulls DNS)",
+            "📺 YouTube (DPI-обход)",
+            "✈️ Telegram (DPI + DNS)",
+            "🌐 Весь телефон (DPI + DNS)",
+            "🔍 Подбор стратегий (Тест)"
+        )
 
-        if (pinned.isEmpty()) {
-            Toast.makeText(this, R.string.main_strategy_no_pinned, Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val adapter = object : ArrayAdapter<Command>(
-            this,
-            R.layout.item_main_strategy,
-            pinned
-        ) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val view = convertView ?: layoutInflater.inflate(
-                    R.layout.item_main_strategy,
-                    parent,
-                    false
-                )
-
-                val command = getItem(position)!!
-
-                val nameView = view.findViewById<TextView>(R.id.strategyName)
-                val textView = view.findViewById<TextView>(R.id.strategyText)
-                val dividerView = view.findViewById<View>(R.id.strategyDivider)
-
-                val name = command.name?.takeIf { it.isNotBlank() }
-
-                if (name != null) {
-                    nameView.visibility = View.VISIBLE
-                    nameView.text = name
-                    textView.maxLines = 2
-                } else {
-                    nameView.visibility = View.GONE
-                    textView.maxLines = 3
+        AlertDialog.Builder(this)
+            .setTitle("Быстрое переключение")
+            .setItems(options) { dialog, which ->
+                when (which) {
+                    0 -> applyCustomPreset(
+                        name = "Всё вместе (Brawl + YouTube + TG)",
+                        cmd = "-s1 -q1 -Y -Ar -s5 -o1+s -At -f-1 -r1+s -As",
+                        dns = "176.99.11.77",
+                        appListType = "whitelist",
+                        apps = setOf(
+                            "com.supercell.brawlstars",
+                            "com.google.android.youtube",
+                            "org.telegram.messenger",
+                            "org.telegram.messenger.web",
+                            "tw.nekomimi.nekogram"
+                        )
+                    )
+                    1 -> applyCustomPreset(
+                        name = "Brawl Stars (Nulls DNS)",
+                        cmd = "-o1",
+                        dns = "176.99.11.77",
+                        appListType = "whitelist",
+                        apps = setOf("com.supercell.brawlstars")
+                    )
+                    2 -> applyCustomPreset(
+                        name = "YouTube (DPI-обход)",
+                        cmd = "-s1 -q1 -Y -Ar -s5 -o1+s -At -f-1 -r1+s -As",
+                        dns = "",
+                        appListType = "whitelist",
+                        apps = setOf("com.google.android.youtube")
+                    )
+                    3 -> applyCustomPreset(
+                        name = "Telegram (DPI + DNS)",
+                        cmd = "-s1 -q1 -Y -Ar -s5 -o1+s -At -f-1 -r1+s -As",
+                        dns = "176.99.11.77",
+                        appListType = "whitelist",
+                        apps = setOf(
+                            "org.telegram.messenger",
+                            "org.telegram.messenger.web",
+                            "tw.nekomimi.nekogram"
+                        )
+                    )
+                    4 -> applyCustomPreset(
+                        name = "Весь телефон (DPI + DNS)",
+                        cmd = "-s1 -q1 -Y -Ar -s5 -o1+s -At -f-1 -r1+s -As",
+                        dns = "176.99.11.77",
+                        appListType = "disable",
+                        apps = emptySet()
+                    )
+                    5 -> {
+                        startActivity(Intent(this, TestActivity::class.java))
+                    }
                 }
-
-                textView.text = command.text
-                dividerView.visibility = if (position == count - 1) View.GONE else View.VISIBLE
-
-                return view
+                dialog.dismiss()
             }
-        }
-
-        val listView = ListView(this).apply {
-            divider = null
-            setPadding(0, (10 * resources.displayMetrics.density).toInt(), 0, 0)
-            this.adapter = adapter
-        }
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(getString(R.string.main_strategy_picker))
-            .setView(listView)
-            .setNegativeButton(getString(android.R.string.cancel), null)
-            .create()
-
-        listView.setOnItemClickListener { _, _, position, _ ->
-            applyStrategy(pinned[position].text)
-            dialog.dismiss()
-        }
-
-        dialog.show()
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
-    private fun applyStrategy(commandText: String) {
-        getPreferences().edit { putString("byedpi_cmd_args", commandText) }
+    private fun applyCustomPreset(
+        name: String,
+        cmd: String,
+        dns: String,
+        appListType: String,
+        apps: Set<String>
+    ) {
+        getPreferences().edit {
+            putString("custom_preset_name", name)
+            putBoolean("byedpi_enable_cmd_settings", true)
+            putString("byedpi_cmd_args", cmd)
+            putString("dns_ip", dns)
+            putString("applist_type", appListType)
+            putStringSet("selected_apps", apps)
+        }
 
         updateStrategyButton()
+        Toast.makeText(this, "Выбрано: $name", Toast.LENGTH_SHORT).show()
 
         if (appStatus.first == AppStatus.Running) {
             val mode = getPreferences().mode()
             if (mode == Mode.VPN && VpnService.prepare(this) != null) {
                 return
             }
-
             ServiceManager.restart(this, mode)
-            Toast.makeText(this, R.string.service_restart, Toast.LENGTH_SHORT).show()
         }
     }
 
